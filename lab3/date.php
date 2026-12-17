@@ -1,47 +1,157 @@
+<?php
+$storageFile = __DIR__ . '/birthdays.json';
+
+function loadBirthdays(string $file): array {
+    if (!file_exists($file)) return [];
+    $data = json_decode(file_get_contents($file), true);
+    return is_array($data) ? $data : [];
+}
+
+function saveBirthdays(string $file, array $data): void {
+    file_put_contents($file, json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+}
+
+$birthdays = loadBirthdays($storageFile);
+$message = '';
+
+// --- Сохранение ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'save') {
+    $name = trim($_POST['name'] ?? '');
+    $date = $_POST['birthday'] ?? '';
+    $time = $_POST['birthtime'] ?? '00:00';
+
+    $dt = DateTime::createFromFormat('Y-m-d H:i', "$date $time");
+
+    if ($name === '' || !$dt) {
+        $message = '<span style="color:red">Заполните имя и корректную дату/время!</span>';
+    } else {
+        $birthdays[] = ['name' => $name, 'date' => $date, 'time' => $time];
+        saveBirthdays($storageFile, $birthdays);
+        $message = '<span style="color:green">Сохранено!</span>';
+    }
+}
+
+// --- Удаление ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'delete') {
+    $idx = (int)($_POST['idx'] ?? -1);
+    if (isset($birthdays[$idx])) {
+        array_splice($birthdays, $idx, 1);
+        saveBirthdays($storageFile, $birthdays);
+        $message = '<span style="color:green">Удалено!</span>';
+    }
+}
+
+// --- Ближайший день рождения с учётом времени ---
+function nextBirthday(string $date, string $time): DateTime {
+    $now = new DateTime();
+
+    [$y, $m, $d] = explode('-', $date);
+    [$h, $i]     = explode(':', $time);
+
+    $next = new DateTime();
+    $next->setDate((int)$now->format('Y'), (int)$m, (int)$d);
+    $next->setTime((int)$h, (int)$i, 0);
+
+    // 29 февраля в невисокосный год → 1 марта
+    if ($m == 2 && $d == 29 && !$now->format('L')) {
+        $next->setDate((int)$now->format('Y'), 3, 1);
+    }
+
+    if ($next < $now) {
+        $next->modify('+1 year');
+    }
+
+    return $next;
+}
+
+// --- Разбор разницы на дни/часы/минуты/секунды ---
+function countdown(DateTime $target): array {
+    $now = new DateTime();
+
+    if ($target <= $now) {
+        return ['days' => 0, 'hours' => 0, 'minutes' => 0, 'seconds' => 0, 'today' => true];
+    }
+
+    $diff = $now->diff($target);
+
+    return [
+        'days'    => $diff->days,   // полное число дней
+        'hours'   => $diff->h,
+        'minutes' => $diff->i,
+        'seconds' => $diff->s,
+        'today'   => false,
+    ];
+}
+
+// Если есть сохранённые записи — обновляем страницу раз в секунду (чтобы тикало)
+if (!empty($birthdays)) {
+    header('Refresh: 1');
+}
+?>
 <!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>До дня рождения</title>
+    <title>Дни рождения</title>
 </head>
 <body>
 
-<h2>Сколько осталось до дня рождения?</h2>
+<h2>Добавить день рождения</h2>
 
 <form method="post">
-    <label>Введите дату рождения:</label>
-    <input type="date" name="birthday" required>
-    <button type="submit">Рассчитать</button>
+    <input type="hidden" name="action" value="save">
+
+    <label>Имя:</label>
+    <input type="text" name="name" required placeholder="Например, Мама"><br><br>
+
+    <label>Дата рождения:</label>
+    <input type="date" name="birthday" required><br><br>
+
+    <label>Время (для отсчёта):</label>
+    <input type="time" name="birthtime" value="00:00" required><br><br>
+
+    <button type="submit">Сохранить</button>
 </form>
 
-<?php
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && !empty($_POST['birthday'])) {
-    $birthday = $_POST['birthday'];
-    $date = DateTime::createFromFormat('Y-m-d', $birthday);
+<p><?= $message ?></p>
 
-    if (!$date) {
-        echo "<p style='color:red'>Некорректная дата!</p>";
-    } else {
-        $now = new DateTime();           // текущий момент (с часами/минутами/секундами)
-        $year = (int)$now->format('Y');
+<hr>
 
-        // Ближайший день рождения в этом году (время 00:00:00)
-        $next = new DateTime();
-        $next->setDate($year, (int)$date->format('m'), (int)$date->format('d'));
-        $next->setTime(0, 0, 0);
+<h2>Сохранённые дни рождения</h2>
 
-        // Если уже прошёл — переносим на следующий год
-        if ($next < $now) {
-            $next->modify('+1 year');
-        }
+<?php if (empty($birthdays)): ?>
+    <p>Пока ничего не сохранено.</p>
+<?php else: ?>
+    <?php foreach ($birthdays as $idx => $b):
+        $next = nextBirthday($b['date'], $b['time']);
+        $c = countdown($next);
+        ?>
+        <div style="border:1px solid #ccc; padding:10px; margin-bottom:10px;">
+            <strong><?= htmlspecialchars($b['name']) ?></strong>
+            — <?= htmlspecialchars($b['date']) ?> в <?= htmlspecialchars($b['time']) ?>
 
-        $diff = $now->diff($next);
+            <div>
+                <?php if ($c['today']): ?>
+                    🎉 Сегодня день рождения!
+                <?php else: ?>
+                    Осталось:
+                    <strong>
+                        <?= $c['days'] ?> дн.
+                        <?= $c['hours'] ?> ч.
+                        <?= $c['minutes'] ?> мин.
+                        <?= $c['seconds'] ?> сек.
+                    </strong>
+                <?php endif; ?>
+            </div>
 
-        echo "<p>До дня рождения осталось:</p>";
-        echo "<p><strong>{$diff->days} дн. {$diff->h} ч. {$diff->i} мин. {$diff->s} сек.</strong></p>";
-    }
-}
-?>
+            <form method="post" style="display:inline">
+                <input type="hidden" name="action" value="delete">
+                <input type="hidden" name="idx" value="<?= $idx ?>">
+                <button type="submit">Удалить</button>
+            </form>
+        </div>
+    <?php endforeach; ?>
+<?php endif; ?>
 
 </body>
 </html>

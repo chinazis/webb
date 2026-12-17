@@ -1,0 +1,23 @@
+@startuml
+package "App\\Classes" {
+
+    class User {
+        +name: string
+        +login: string
+        -password: string
+
+        +__construct(name: string, login: string, password: string)
+        +showInfo(): void
+        +__destruct(): void
+    }
+
+    class SuperUser {
+        +role: string
+
+        +__construct(name: string, login: string, password: string, role: string)
+        +showInfo(): void
+    }
+
+    SuperUser --|> User
+}
+@enduml

@@ -1,0 +1,34 @@
+<?php
+declare(strict_types=1);
+
+// Открываем сессию
+session_start();
+
+// Подключаем код для сохранения информации о странице в сессии
+include('savepage.inc.php');
+?>
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="utf-8">
+	<title>Страница 1</title>
+	<style>
+		body {
+			background-color: #fff0f5;
+		}
+	</style>
+</head>
+<body>
+
+<h1>Страница 1</h1>
+
+<?php
+// Подключаем меню
+include('menu.inc.php');
+
+// Подключаем код для вывода информации обо всех посещенных страницах
+include('visited.inc.php');
+?>
+
+</body>
+</html>
